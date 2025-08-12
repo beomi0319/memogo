@@ -1,0 +1,473 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>memogo — 빠른 메모 웹앱</title>
+<meta name="description" content="자동저장, 문서 목록/검색, 즐겨찾기, 마크다운 미리보기, 버전복구를 지원하는 메모 웹앱"/>
+<link rel="icon" href="data:,"/>
+<style>
+  :root{
+    --bg:#0f1220; --panel:#151a2d; --panel-2:#0d1122; --text:#e7eaf6; --muted:#9aa4c0; --accent:#6ea8fe; --border:#232a43;
+  }
+  :root.light{ --bg:#f6f7fb; --panel:#ffffff; --panel-2:#f1f4fb; --text:#1c2237; --muted:#6b7280; --accent:#3b82f6; --border:#e5e7ef; }
+  *{box-sizing:border-box}
+  html,body{height:100%}
+  body{margin:0;background:var(--bg);color:var(--text);font:14px/1.55 system-ui,-apple-system,Segoe UI,Roboto,Pretendard,Apple SD Gothic Neo,Noto Sans KR,sans-serif}
+
+  .app{display:grid;grid-template-columns:300px 1fr;gap:14px;max-width:1200px;margin:24px auto;padding:0 16px}
+  @media (max-width:900px){.app{grid-template-columns:1fr}}
+
+  /* 사이드바 */
+  .sidebar{background:var(--panel);border:1px solid var(--border);border-radius:14px;overflow:hidden;height:max(70vh,520px)}
+  .sb-head{display:flex;align-items:center;gap:10px;padding:12px;border-bottom:1px solid var(--border)}
+  .logo{display:flex;align-items:center;gap:8px;font-weight:800}
+  .logo .dot{width:10px;height:10px;border-radius:50%;background:var(--accent);box-shadow:0 0 0 3px color-mix(in oklab,var(--accent) 25%, transparent)}
+  .search{display:flex;gap:8px;padding:10px;border-bottom:1px solid var(--border);background:var(--panel-2)}
+  .input{height:34px;border:1px solid var(--border);background:transparent;color:var(--text);border-radius:10px;padding:0 10px;width:100%}
+  .btn{height:34px;border:1px solid var(--border);background:transparent;color:var(--text);border-radius:10px;padding:0 10px;display:inline-flex;align-items:center;gap:6px;cursor:pointer}
+  .btn:hover{border-color:color-mix(in oklab,var(--accent) 35%, var(--border))}
+  .tagbar{display:flex;gap:8px;padding:8px 10px;flex-wrap:wrap}
+  .chip{padding:6px 10px;border:1px solid var(--border);border-radius:999px;font-size:12px;cursor:pointer;color:var(--muted)}
+  .chip.active{color:var(--text);border-color:color-mix(in oklab,var(--accent) 45%, var(--border))}
+  .list{height:calc(100% - 150px);overflow:auto}
+  .item{padding:10px 12px;border-top:1px dashed var(--border);cursor:pointer;display:grid;grid-template-columns:1fr auto;gap:6px}
+  .item:first-child{border-top:0}
+  .title{font-weight:700;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .meta{font-size:12px;color:var(--muted)}
+  .star{opacity:.7}
+  .item.active{background:color-mix(in oklab, var(--accent) 10%, transparent)}
+
+  /* 메인 */
+  .main{display:flex;flex-direction:column;gap:12px}
+  .toolbar{display:flex;flex-wrap:wrap;gap:8px;background:var(--panel);border:1px solid var(--border);border-radius:14px;padding:10px}
+  .spacer{flex:1}
+  .select{height:34px;border:1px solid var(--border);background:transparent;color:var(--text);border-radius:10px;padding:0 10px}
+
+  .editor{background:var(--panel);border:1px solid var(--border);border-radius:14px;overflow:hidden}
+  .titlebar{display:flex;gap:8px;align-items:center;padding:12px;border-bottom:1px solid var(--border)}
+  .title-input{flex:1;height:42px;padding:0 12px;border:1px solid var(--border);border-radius:10px;background:transparent;color:var(--text);font-weight:700;font-size:16px}
+  .wrap{display:grid;grid-template-columns:1fr 1fr}
+  .wrap.single{grid-template-columns:1fr}
+  @media (max-width:900px){.wrap{grid-template-columns:1fr}}
+
+  .pane{min-height:60vh}
+  .pane.editor-pane{border-right:1px solid var(--border)}
+  .pane textarea{width:100%;height:100%;min-height:60vh;border:0;outline:0;background:transparent;color:var(--text);padding:16px 18px;font:15px/1.7 ui-rounded,system-ui,"Noto Sans KR",sans-serif}
+  .pane.preview{padding:16px 18px;overflow:auto}
+
+  /* 마크다운 미리보기 기본 스타일 */
+  .preview h1,.preview h2,.preview h3{margin:.6em 0}
+  .preview h1{font-size:24px}
+  .preview h2{font-size:20px}
+  .preview h3{font-size:17px}
+  .preview p{margin:.5em 0}
+  .preview code{font:12px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; background:var(--panel-2); padding:2px 6px; border-radius:6px}
+  .preview pre{background:var(--panel-2); padding:12px; border-radius:10px; overflow:auto}
+  .preview ul{padding-left:20px}
+  .preview a{color:var(--accent);text-decoration:none}
+  .footer{display:flex;justify-content:space-between;align-items:center;gap:12px;padding:10px 14px;border-top:1px solid var(--border);color:var(--muted);font-size:12px}
+
+  .switch{display:inline-flex;align-items:center;gap:8px}
+  .switch input{appearance:none;width:44px;height:24px;background:var(--border);border-radius:999px;position:relative;transition:.2s}
+  .switch input:checked{background:color-mix(in oklab,var(--accent) 45%, var(--border))}
+  .switch input:after{content:"";position:absolute;top:3px;left:3px;width:18px;height:18px;border-radius:50%;background:#fff;transition:.2s;box-shadow:0 1px 2px rgba(0,0,0,.2)}
+  .switch input:checked:after{left:23px}
+</style>
+</style>
+</style>
+</style>
+</head>
+<body>
+  <div class="app">
+    <!-- 사이드바 -->
+    <aside class="sidebar">
+      <div class="sb-head">
+        <div class="logo"><div class="dot"></div><div>memogo</div></div>
+        <div class="spacer"></div>
+        <button class="btn" id="themeBtn" title="테마 전환 (Ctrl/Cmd+J)">🌓</button>
+      </div>
+      <div class="search">
+        <input class="input" id="searchInput" placeholder="제목/내용 검색 (Ctrl/Cmd+F)" />
+        <button class="btn" id="clearSearch" title="검색 지우기">✖</button>
+      </div>
+      <div class="tagbar">
+        <span class="chip active" data-filter="all">전체</span>
+        <span class="chip" data-filter="star">즐겨찾기</span>
+        <span class="chip" data-filter="recent">최근 수정</span>
+      </div>
+      <div class="list" id="docList" role="listbox" aria-label="문서 목록"></div>
+    </aside>
+
+    <!-- 메인 -->
+    <main class="main">
+      <div class="toolbar" role="toolbar">
+        <button class="btn" id="newBtn" title="새 문서 (Ctrl/Cmd+N)">🆕 새 문서</button>
+        <button class="btn" id="dupBtn" title="복제">🗂️ 복제</button>
+        <button class="btn" id="delBtn" title="삭제">🗑️ 삭제</button>
+        <button class="btn" id="starBtn" title="즐겨찾기">⭐ 즐겨찾기</button>
+        <div class="spacer"></div>
+        <button class="btn" id="openBtn" title="파일에서 열기 (Ctrl/Cmd+O)">📂 열기</button>
+        <button class="btn" id="saveBtn" title="TXT 저장 (Ctrl/Cmd+S)">💾 저장</button>
+        <button class="btn" id="exportJsonBtn" title="백업내보내기(JSON)">⬇️ 백업</button>
+        <button class="btn" id="importJsonBtn" title="백업가져오기(JSON)">⬆️ 복원</button>
+        <button class="btn" id="previewBtn" title="미리보기 토글 (Ctrl/Cmd+P)">👁️ 미리보기</button>
+        <label class="switch" title="자동 저장">
+          <span>Auto</span>
+          <input type="checkbox" id="autoToggle" checked />
+        </label>
+        <label class="select" title="글자 크기">
+          글자&nbsp;<select id="fontSize"><option>13</option><option selected>15</option><option>17</option><option>19</option><option>21</option></select>px
+        </label>
+      </div>
+
+      <div class="editor">
+        <div class="titlebar">
+          <input class="title-input" id="titleInput" placeholder="제목 없음" />
+          <span class="meta" id="status">준비중…</span>
+        </div>
+        <div class="wrap" id="wrap">
+          <section class="pane editor-pane">
+            <textarea id="bodyInput" placeholder="# 마크다운을 지원합니다\n\n- 굵게: **text**\n- 기울임: *text*\n- 코드: `code`\n- 링크: [title](https://example.com)"></textarea>
+          </section>
+          <section class="pane preview" id="preview" aria-label="미리보기" hidden></section>
+        </div>
+        <div class="footer">
+          <div id="meta">단어 0 • 문자 0</div>
+          <div>단축키: <b>Ctrl/Cmd+S</b> 저장 • <b>Ctrl/Cmd+N</b> 새로 • <b>Ctrl/Cmd+F</b> 검색 • <b>Ctrl/Cmd+P</b> 미리보기 • <b>Ctrl/Cmd+J</b> 테마</div>
+        </div>
+      </div>
+    </main>
+  </div>
+
+<script>
+(() => {
+  const $ = s => document.querySelector(s);
+  const $$ = (s,root=document) => Array.from(root.querySelectorAll(s));
+
+  // Storage Keys
+  const K = {
+    DOCS: 'MEMOGO_DOCS',
+    CURR: 'MEMOGO_CURR',
+    THEME: 'MEMOGO_THEME',
+    AUTO: 'MEMOGO_AUTO'
+  };
+
+  const state = {
+    docs: {}, // id: {id,title,body,star,tags,createdAt,updatedAt,versions:[{ts,title,body}]}
+    currentId: null,
+    filter: 'all',
+    query: '',
+    dirty: false,
+    autosave: true,
+    preview: false,
+  };
+
+  const uid = () => 'd' + Math.random().toString(36).slice(2, 10);
+  const nowISO = () => new Date().toISOString();
+  const fmt = (ts) => new Date(ts).toLocaleString();
+
+  // ---------- Theme ----------
+  function applyTheme(mode){
+    document.documentElement.classList.toggle('light', mode === 'light');
+    localStorage.setItem(K.THEME, mode);
+  }
+  function toggleTheme(){
+    const current = localStorage.getItem(K.THEME) || 'dark';
+    applyTheme(current === 'dark' ? 'light' : 'dark');
+  }
+
+
+  // ---------- Store ----------
+  function loadStore(){
+    try{ state.docs = JSON.parse(localStorage.getItem(K.DOCS) || '{}') }catch{ state.docs = {} }
+    state.currentId = localStorage.getItem(K.CURR) || null;
+    state.autosave = (localStorage.getItem(K.AUTO) ?? '1') === '1';
+    $('#autoToggle').checked = state.autosave;
+  }
+  function saveStore(){
+    localStorage.setItem(K.DOCS, JSON.stringify(state.docs));
+    if(state.currentId) localStorage.setItem(K.CURR, state.currentId);
+    localStorage.setItem(K.AUTO, state.autosave ? '1' : '0');
+  }
+
+  function ensureDoc(){
+    if(!state.currentId || !state.docs[state.currentId]){
+      const id = uid();
+      state.docs[id] = { id, title:'시작 메모', body:'memogo에 오신 걸 환영합니다!', star:false, tags:[], createdAt:nowISO(), updatedAt:nowISO(), versions:[] };
+      state.currentId = id; saveStore();
+    }
+  }
+
+  // ---------- Rendering ----------
+  function setStatus(msg){ $('#status').textContent = msg }
+  function updateCounts(){
+    const body = $('#bodyInput').value; const words = (body.trim().match(/\S+/g)||[]).length; const chars = body.length;
+    $('#meta').textContent = `단어 ${words} • 문자 ${chars}`;
+  }
+
+  function renderList(){
+    const wrap = $('#docList'); wrap.innerHTML='';
+    const q = state.query.trim().toLowerCase();
+    const items = Object.values(state.docs).sort((a,b)=> new Date(b.updatedAt) - new Date(a.updatedAt))
+      .filter(doc => {
+        if(state.filter === 'star' && !doc.star) return false;
+        return !q || (doc.title.toLowerCase().includes(q) || doc.body.toLowerCase().includes(q));
+      });
+    for(const d of items){
+      const el = document.createElement('div');
+      el.className='item' + (d.id===state.currentId?' active':'');
+      el.innerHTML = `
+        <div>
+          <div class="title">${escapeHtml(d.title||'제목 없음')}</div>
+          <div class="meta">${fmt(d.updatedAt)} · ${escapeHtml((d.body||'').slice(0,60))}</div>
+        </div>
+        <div class="star">${d.star?'⭐':''}</div>`;
+      el.addEventListener('click',()=>{ switchDoc(d.id) });
+      wrap.appendChild(el);
+    }
+  }
+
+  function renderDoc(){
+    const d = state.docs[state.currentId];
+    $('#titleInput').value = d.title || '';
+    $('#bodyInput').value = d.body || '';
+    document.title = (d.title? d.title + ' — ' : '') + 'memogo';
+    updateCounts();
+    setStatus(`자동저장됨 • ${fmt(d.updatedAt)}`);
+    $('#starBtn').textContent = d.star ? '⭐ 즐겨찾기 해제' : '⭐ 즐겨찾기';
+    renderList();
+    if(state.preview) updatePreview();
+  }
+
+  // ---------- Markdown Preview (간단 파서) ----------
+  function escapeHtml(s){
+    return (s||'').replace(/[&<>\"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+  }
+  function mdToHtml(src){
+    const esc = escapeHtml(src);
+    // code block
+    let out = esc.replace(/```([\s\S]*?)```/g, (m,code)=>`<pre><code>${code}</code></pre>`);
+    // headings
+    out = out.replace(/^###\s+(.*)$/gm, '<h3>$1</h3>')
+             .replace(/^##\s+(.*)$/gm, '<h2>$1</h2>')
+             .replace(/^#\s+(.*)$/gm, '<h1>$1</h1>');
+    // inline
+    out = out.replace(/\*\*(.+?)\*\*/g, '<b>$1</b>')
+             .replace(/\*(.+?)\*/g, '<i>$1</i>')
+             .replace(/`([^`]+)`/g, '<code>$1</code>')
+             .replace(/\[(.+?)\]\((https?:[^\)]+)\)/g, '<a href="$2" target="_blank" rel="noreferrer noopener">$1<\/a>');
+    // images ![alt](url) supports http(s) and data:image/* base64
+    out = out.replace(/!\[([^\]]*)\]\(((?:https?:[^\)]+)|(?:data:image\/[a-zA-Z+.\-]+;base64,[^\)]+))\)/g,
+        (m,alt,src)=>`<p><img src="${src}" alt="${alt}" style="max-width:100%;height:auto;border-radius:8px"/></p>`);
+    // list
+    out = out.replace(/^(?:-\s+.*(?:\n|$))+?/gm, block => {
+      const items = block.trim().split(/\n/).map(l=>l.replace(/^-\s+/, ''));
+      return '<ul>' + items.map(it=>`<li>${it}</li>`).join('') + '</ul>';
+    });
+    // paragraphs & line breaks
+    out = out.split(/\n{2,}/).map(p=> `<p>${p.replace(/\n/g,'<br>')}</p>`).join('');
+    return out;
+  }
+  function updatePreview(){
+    const d = state.docs[state.currentId];
+    $('#preview').innerHTML = mdToHtml(d.body||'');
+  }
+
+  // ---------- Actions ----------
+  function newDoc(){
+    const id = uid();
+    state.docs[id] = { id, title:'제목 없음', body:'', star:false, tags:[], createdAt:nowISO(), updatedAt:nowISO(), versions:[] };
+    state.currentId = id; saveStore(); renderDoc(); setStatus('새 문서 생성');
+  }
+  function dupDoc(){
+    const d = state.docs[state.currentId];
+    const id = uid();
+    state.docs[id] = { ...d, id, title:(d.title||'제목 없음')+' 복사본', createdAt:nowISO(), updatedAt:nowISO(), versions:[...d.versions] };
+    state.currentId = id; saveStore(); renderDoc(); setStatus('복제 완료');
+  }
+  function delDoc(){
+    const id = state.currentId; const names = Object.keys(state.docs);
+    if(names.length<=1){ alert('마지막 문서는 삭제할 수 없습니다.'); return; }
+    if(!confirm('이 문서를 삭제할까요?')) return;
+    delete state.docs[id];
+    state.currentId = Object.keys(state.docs)[0];
+    saveStore(); renderDoc();
+  }
+  function switchDoc(id){
+    if(state.dirty) snapshotVersion();
+    state.currentId = id; state.dirty=false; saveStore(); renderDoc();
+  }
+  function toggleStar(){
+    const d = state.docs[state.currentId];
+    d.star = !d.star; d.updatedAt = nowISO(); saveStore(); renderDoc();
+  }
+
+  // ---------- Versioning ----------
+  function snapshotVersion(){
+    const d = state.docs[state.currentId];
+    d.versions = d.versions || [];
+    d.versions.push({ ts: nowISO(), title: d.title, body: d.body });
+    // 최대 30개 유지
+    if(d.versions.length>30) d.versions = d.versions.slice(-30);
+  }
+  function restoreLastVersion(){
+    const d = state.docs[state.currentId];
+    const last = (d.versions||[]).pop();
+    if(!last){ alert('복원할 버전이 없습니다.'); return; }
+    d.title = last.title; d.body = last.body; d.updatedAt = nowISO();
+    saveStore(); renderDoc(); setStatus('이전 버전으로 복원함');
+  }
+
+  // ---------- File I/O ----------
+  const supportsFS = 'showOpenFilePicker' in window && 'showSaveFilePicker' in window;
+  async function openFromFile(){
+    try{
+      if(supportsFS){
+        const [h] = await window.showOpenFilePicker({ types:[{ description:'Text', accept:{'text/plain':['.txt','.md']} }] });
+        const f = await h.getFile(); const t = await f.text();
+        const id = uid();
+        state.docs[id] = { id, title: f.name.replace(/\.(txt|md)$/i,''), body: t, star:false, tags:[], createdAt:nowISO(), updatedAt:nowISO(), versions:[] };
+        state.currentId = id; saveStore(); renderDoc();
+      }else{
+        const input = document.createElement('input'); input.type='file'; input.accept='.txt,.md,text/plain';
+        input.onchange = async ()=>{ const f=input.files?.[0]; if(!f) return; const t = await f.text(); const id = uid(); state.docs[id]={ id, title:f.name.replace(/\.(txt|md)$/i,''), body:t, star:false, tags:[], createdAt:nowISO(), updatedAt:nowISO(), versions:[] }; state.currentId=id; saveStore(); renderDoc(); };
+        input.click();
+      }
+    }catch(e){ /* 취소 등 무시 */ }
+  }
+  async function saveToTxt(){
+    const d = state.docs[state.currentId]; const title = (d.title||'memo') + '.txt';
+    if(supportsFS){
+      try{ const h = await window.showSaveFilePicker({ suggestedName:title, types:[{description:'Text', accept:{'text/plain':['.txt']}}] }); const w = await h.createWritable(); await w.write(d.body||''); await w.close(); setStatus('파일로 저장 완료'); }catch(e){}
+    }else{
+      const blob = new Blob([d.body||''], {type:'text/plain;charset=utf-8'}); const url = URL.createObjectURL(blob); const a = document.createElement('a'); a.href=url; a.download=title; a.click(); URL.revokeObjectURL(url); setStatus('다운로드 완료');
+    }
+  }
+
+  function exportJson(){
+    const payload = { docs: state.docs, currentId: state.currentId, exportedAt: nowISO(), app: 'memogo' };
+    const blob = new Blob([JSON.stringify(payload,null,2)], {type:'application/json'});
+    const url = URL.createObjectURL(blob); const a = document.createElement('a'); a.href=url; a.download='memogo-backup.json'; a.click(); URL.revokeObjectURL(url);
+  }
+  function importJson(){
+    const input = document.createElement('input'); input.type='file'; input.accept='application/json,.json';
+    input.onchange = async ()=>{
+      const file = input.files?.[0]; if(!file) return; const text = await file.text();
+      try{ const data = JSON.parse(text); if(!data.docs) throw 0; state.docs = data.docs; state.currentId = data.currentId || Object.keys(state.docs)[0]; saveStore(); renderDoc(); alert('복원 완료'); }catch{ alert('올바른 백업 파일이 아닙니다.'); }
+    };
+    input.click();
+  }
+  // ---------- Image helpers ----------
+async function fileToDataUrl(file){
+  const MAX = 2 * 1024 * 1024; // 2MB
+  if(file.size > MAX){ alert(`${file.name} 이(가) 2MB를 초과하여 건너뜀`); return null; }
+  return await new Promise((res,rej)=>{
+    const r = new FileReader();
+    r.onload=()=>res(r.result); r.onerror=()=>rej();
+    r.readAsDataURL(file);
+  });
+}
+function insertAtCursor(textarea, text){
+  const [s,e] = [textarea.selectionStart, textarea.selectionEnd];
+  const before = textarea.value.slice(0,s), after = textarea.value.slice(e);
+  textarea.value = before + text + after;
+  const pos = (before + text).length;
+  textarea.selectionStart = textarea.selectionEnd = pos;
+  textarea.dispatchEvent(new Event('input'));
+}
+async function handleFiles(fileList){
+  const ta = document.querySelector('#bodyInput');
+  const imgs = Array.from(fileList).filter(f=>/^image\//.test(f.type));
+  if(!imgs.length) return;
+  for(const f of imgs){
+    const url = await fileToDataUrl(f); if(!url) continue;
+    insertAtCursor(ta, `\n\n![${f.name}](${url})\n\n`);
+  }
+  if(state.preview) updatePreview();
+  setStatus('이미지 삽입 완료');
+}
+
+  // ---------- Events ----------
+  const deb = (fn,ms=600)=>{ let t; return (...a)=>{ clearTimeout(t); t=setTimeout(()=>fn(...a),ms) } };
+  function markDirty(){ state.dirty = true; $('#status').textContent = '변경사항 있음…'; }
+  function autoSave(){ if(!state.autosave || !state.dirty) return; const d = state.docs[state.currentId]; d.title=$('#titleInput').value; d.body=$('#bodyInput').value; d.updatedAt=nowISO(); snapshotVersion(); saveStore(); state.dirty=false; setStatus(`자동저장됨 • ${fmt(d.updatedAt)}`); if(state.preview) updatePreview(); renderList(); }
+  const autosave = deb(autoSave, 700);
+
+  $('#titleInput').addEventListener('input', ()=>{ markDirty(); autosave(); renderList(); });
+  $('#bodyInput').addEventListener('input', ()=>{ markDirty(); updateCounts(); autosave(); if(state.preview) updatePreview(); });
+
+  $('#newBtn').addEventListener('click', newDoc);
+  $('#dupBtn').addEventListener('click', dupDoc);
+  $('#delBtn').addEventListener('click', delDoc);
+  $('#starBtn').addEventListener('click', toggleStar);
+  $('#openBtn').addEventListener('click', openFromFile);
+  $('#saveBtn').addEventListener('click', saveToTxt);
+  $('#exportJsonBtn').addEventListener('click', exportJson);
+  $('#importJsonBtn').addEventListener('click', importJson);
+
+  $('#fontSize').addEventListener('change', e=>{ $('#bodyInput').style.fontSize = (parseInt(e.target.value,10)||15)+'px' });
+  $('#autoToggle').addEventListener('change', e=>{ state.autosave = !!e.target.checked; saveStore(); setStatus(state.autosave?'자동 저장 켜짐':'자동 저장 꺼짐'); });
+
+  $('#previewBtn').addEventListener('click', ()=>{ state.preview = !state.preview; $('#preview').hidden = !state.preview; $('#wrap').classList.toggle('single', !state.preview); if(state.preview) updatePreview(); });
+  $('#themeBtn').addEventListener('click', toggleTheme);
+
+  // 검색 및 필터
+  $('#searchInput').addEventListener('input', e=>{ state.query = e.target.value || ''; renderList(); });
+  $('#clearSearch').addEventListener('click', ()=>{ $('#searchInput').value=''; state.query=''; renderList(); });
+  $$('.chip', document).forEach(ch=> ch.addEventListener('click', ()=>{ $$('.chip').forEach(c=>c.classList.remove('active')); ch.classList.add('active'); state.filter = ch.dataset.filter; renderList(); }));
+
+  // 붙여넣기 이미지 처리
+  document.querySelector('#bodyInput').addEventListener('paste', async (e)=>{
+    const files = e.clipboardData && e.clipboardData.files;
+    if(files && files.length){
+      const imgs = Array.from(files).filter(f=>/^image\//.test(f.type));
+      if(imgs.length){ e.preventDefault(); await handleFiles(imgs); }
+    }
+  });
+
+  // 드래그앤드롭 이미지 처리
+  const editorPane = document.querySelector('.editor-pane');
+  ['dragenter','dragover'].forEach(evt=> editorPane.addEventListener(evt, (e)=>{
+    e.preventDefault(); editorPane.classList.add('dragging');
+  }));
+  ['dragleave','drop'].forEach(evt=> editorPane.addEventListener(evt, (e)=>{
+    e.preventDefault(); editorPane.classList.remove('dragging');
+  }));
+  editorPane.addEventListener('drop', async (e)=>{
+    const files = e.dataTransfer && e.dataTransfer.files;
+    if(files && files.length) await handleFiles(files);
+  });
+
+  // 단축키
+  window.addEventListener('keydown', e=>{
+    const mod = e.ctrlKey || e.metaKey;
+    if(mod && e.key.toLowerCase()==='s'){ e.preventDefault(); saveToTxt(); }
+    if(mod && e.key.toLowerCase()==='n'){ e.preventDefault(); newDoc(); }
+    if(mod && e.key.toLowerCase()==='o'){ e.preventDefault(); openFromFile(); }
+    if(mod && e.key.toLowerCase()==='f'){ e.preventDefault(); $('#searchInput').focus(); }
+    if(mod && e.key.toLowerCase()==='p'){ e.preventDefault(); $('#previewBtn').click(); }
+    if(mod && e.key.toLowerCase()==='j'){ e.preventDefault(); toggleTheme(); }
+    if(mod && e.key.toLowerCase()==='z'){ e.preventDefault(); restoreLastVersion(); }
+  });
+
+  // 이탈 방지
+  window.addEventListener('beforeunload', (e)=>{ if(state.dirty){ e.preventDefault(); e.returnValue=''; } });
+
+  // ---------- Init ----------
+  function init(){
+    const savedTheme = localStorage.getItem(K.THEME) || (matchMedia('(prefers-color-scheme: dark)').matches ? 'dark':'light');
+    applyTheme(savedTheme);
+    loadStore();
+    ensureDoc();
+    renderDoc();
+    $('#bodyInput').style.fontSize = ($('#fontSize').value||'15')+'px';
+  }
+  init();
+})();
+</script>
+<div style="margin-top:50px; text-align:center; color:#777;">
+    © 2025 Memogo. All rights reserved.
+                made  by <a href="https://github.com/beomi0319" target="_blank" rel="noreferrer noopener">Beomsoo Kim</a>
+</body>
+</html>
